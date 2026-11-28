@@ -79,10 +79,10 @@ static const AngleSteeringParams *hyundai_get_angle_params(uint8_t model_id) {
       .wheelbase = 2.9,
     },
 
-    // [4] KIA_EV9 — mass=2664, wb=3.1, sr=16
+    // [4] KIA_EV9 — mass=2664, wb=3.1, sr=18.2 (learned 17.4-19.1; brochure 16.02)
     [HYUNDAI_ANGLE_MODEL_KIA_EV9] = {
       .slip_factor = -0.0005410588125765342,
-      .steer_ratio = 16.0,
+      .steer_ratio = 18.2,
       .wheelbase = 3.1,
     },
 

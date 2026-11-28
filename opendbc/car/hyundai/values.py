@@ -42,6 +42,8 @@ class CarControllerParams:
     self.STEER_DRIVER_FACTOR = 1
     self.STEER_THRESHOLD = 150
     self.STEER_STEP = 1  # 100 Hz
+    self.ANGLE_TQ_REDC_RATE_DOWN = 0.014  # per 100 Hz frame
+    self.ANGLE_OVERRIDE_ANCHOR = False
 
     if CP.flags & HyundaiFlags.CANFD:
       self.STEER_MAX = 270
@@ -75,6 +77,13 @@ class CarControllerParams:
     # Default for most HKG
     else:
       self.STEER_MAX = 384
+
+    if CP.carFingerprint == CAR.KIA_EV9:
+      # The EV9's EPS/ADAS ECU faults when the driver holds a large torque against
+      # angle control (epsFault=2, ADAS state -> inactive).  Give the gain away
+      # faster and follow the wheel once the driver is actually steering.
+      self.ANGLE_TQ_REDC_RATE_DOWN = 0.04
+      self.ANGLE_OVERRIDE_ANCHOR = True
 
 
 class HyundaiSafetyFlags(IntFlag):
@@ -796,7 +805,11 @@ class CAR(Platforms):
     [
       HyundaiCarDocs("Kia EV9 2025-26", car_parts=CarParts.common([CarHarness.hyundai_r]))
     ],
-    CarSpecs(wheelbase=3.1, steerRatio=16),
+    # steerRatio: the EV9 learns 17.4-19.1 on-road (median ~18.2), not the 16.02
+    # brochure ratio.  Keep this in sync with the KIA_EV9 entry in
+    # hyundai_canfd_angle_models.h: the carcontroller and panda limiters use this
+    # static value, while controlsd uses the learned value.
+    CarSpecs(wheelbase=3.1, steerRatio=18.2),
     flags=HyundaiFlags.EV,
   )
   GENESIS_GV70_ELECTRIFIED_2ND_GEN = HyundaiCanFDPlatformConfig(
