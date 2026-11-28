@@ -44,6 +44,10 @@ class CarControllerParams:
     self.STEER_STEP = 1  # 100 Hz
     self.ANGLE_TQ_REDC_RATE_DOWN = 0.014  # per 100 Hz frame
     self.ANGLE_OVERRIDE_ANCHOR = False
+    self.ANGLE_OVERRIDE_ANCHOR_THRESHOLD = 0
+    self.ANGLE_OVERRIDE_LATCH = False
+    self.ANGLE_OVERRIDE_LATCH_THRESHOLD = 0
+    self.ANGLE_OVERRIDE_LATCH_ANGLE = 0.0
 
     if CP.flags & HyundaiFlags.CANFD:
       self.STEER_MAX = 270
@@ -81,9 +85,14 @@ class CarControllerParams:
     if CP.carFingerprint == CAR.KIA_EV9:
       # The EV9's EPS/ADAS ECU faults when the driver holds a large torque against
       # angle control (epsFault=2, ADAS state -> inactive).  Give the gain away
-      # faster and follow the wheel once the driver is actually steering.
+      # faster at speed, follow the wheel on a real grip, and release angle
+      # control entirely on a hard yank so the EPS/ADAS ECU cannot fault.
       self.ANGLE_TQ_REDC_RATE_DOWN = 0.04
       self.ANGLE_OVERRIDE_ANCHOR = True
+      self.ANGLE_OVERRIDE_ANCHOR_THRESHOLD = 400
+      self.ANGLE_OVERRIDE_LATCH = True
+      self.ANGLE_OVERRIDE_LATCH_THRESHOLD = 800
+      self.ANGLE_OVERRIDE_LATCH_ANGLE = 12.0
 
 
 class HyundaiSafetyFlags(IntFlag):

@@ -130,6 +130,7 @@ class CarController(CarControllerBase, CcncCarController, EsccCarController, Lea
     self.cancel_counter = 0
 
     self.apply_angle_last = 0
+    self.angle_override_latch = False
 
   def update(self, CC, CC_SP, CS, now_nanos):
     EsccCarController.update(self, CS)
@@ -157,31 +158,54 @@ class CarController(CarControllerBase, CcncCarController, EsccCarController, Lea
       self.angle_filter.update_alpha(float(np.interp(CS.out.vEgo, [5, 10, 20], [0.2, 0.1, 0.0])))
       desired_angle = self.angle_filter.update(desired_angle)
 
-      # Let the wheel go while the driver is actually steering: command the angle
-      # the driver has reached instead of the lane-center angle. The EPS then sees
-      # ~zero angle error and does not fight, and the ADAS ECU does not fault.
-      if CC.latActive and self.params.ANGLE_OVERRIDE_ANCHOR and CS.out.steeringPressed:
-        self.angle_filter.x = float(np.clip(CS.out.steeringAngleDeg,
-                                            -self.params.ANGLE_LIMITS.STEER_ANGLE_MAX,
-                                            self.params.ANGLE_LIMITS.STEER_ANGLE_MAX))
-        desired_angle = self.angle_filter.x
+      driver_torque = abs(CS.out.steeringTorque)
+      anchor = (CC.latActive and self.params.ANGLE_OVERRIDE_ANCHOR and CS.out.steeringPressed and
+                driver_torque >= self.params.ANGLE_OVERRIDE_ANCHOR_THRESHOLD)
 
-      apply_angle = apply_steer_angle_limits_vm(desired_angle, self.apply_angle_last, v_ego_raw, CS.out.steeringAngleDeg, CC.latActive, self.params, self.VM)
+      # Hard yank: stop commanding an angle entirely and let the EPS go passive.  Trying
+      # to follow faster than the lateral jerk limit lets the EPS/ADAS ECU fault.
+      if not CC.latActive or not CS.out.steeringPressed:
+        self.angle_override_latch = False
+      elif self.params.ANGLE_OVERRIDE_LATCH and (
+          driver_torque >= self.params.ANGLE_OVERRIDE_LATCH_THRESHOLD or
+          (driver_torque >= self.params.ANGLE_OVERRIDE_ANCHOR_THRESHOLD and
+           abs(CS.out.steeringAngleDeg - self.apply_angle_last) >= self.params.ANGLE_OVERRIDE_LATCH_ANGLE)):
+        self.angle_override_latch = True
 
-      # if we are not the baseline model, we use the baseline model for further limits to prevent a panda block since it is hardcoded for baseline model.
-      # if self.CP.carFingerprint != ANGLE_SAFETY_BASELINE_MODEL:
-      #   apply_angle = apply_steer_angle_limits_vm(apply_angle or desired_angle, self.apply_angle_last, v_ego_raw, CS.out.steeringAngleDeg, CC.latActive,
-      #                                             self.params, self.BASELINE_VM)
-
-      apply_torque = compute_torque_reduction_gain(CS.out.steeringTorque, v_ego_raw, CC.latActive,
-                                                   self.apply_torque_last, self.params.ANGLE_TQ_REDC_RATE_DOWN)
-      apply_steer_req = CC.latActive and apply_torque != 0
-
-      # Failsafe if we detected we'd violate safety
-      if apply_angle is None:
+      if self.angle_override_latch:
+        apply_angle = float(np.clip(CS.out.steeringAngleDeg, -self.params.ANGLE_LIMITS.STEER_ANGLE_MAX,
+                                    self.params.ANGLE_LIMITS.STEER_ANGLE_MAX))
         apply_torque = 0
-        apply_angle = CS.out.steeringAngleDeg
         apply_steer_req = False
+        self.angle_filter.x = apply_angle
+      else:
+        # Let the wheel go while the driver is actually steering: command the angle
+        # the driver has reached instead of the lane-center angle. The EPS then sees
+        # ~zero angle error and does not fight, and the ADAS ECU does not fault.
+        if anchor:
+          self.angle_filter.x = float(np.clip(CS.out.steeringAngleDeg,
+                                              -self.params.ANGLE_LIMITS.STEER_ANGLE_MAX,
+                                              self.params.ANGLE_LIMITS.STEER_ANGLE_MAX))
+          desired_angle = self.angle_filter.x
+
+        apply_angle = apply_steer_angle_limits_vm(desired_angle, self.apply_angle_last, v_ego_raw, CS.out.steeringAngleDeg, CC.latActive, self.params, self.VM)
+
+        # if we are not the baseline model, we use the baseline model for further limits to prevent a panda block since it is hardcoded for baseline model.
+        # if self.CP.carFingerprint != ANGLE_SAFETY_BASELINE_MODEL:
+        #   apply_angle = apply_steer_angle_limits_vm(apply_angle or desired_angle, self.apply_angle_last, v_ego_raw, CS.out.steeringAngleDeg, CC.latActive,
+        #                                             self.params, self.BASELINE_VM)
+
+        # Keep the low-speed release soft; only schedule the fast release at speed.
+        rate_down = float(np.interp(v_ego_raw, [5.0, 20.0], [0.014, self.params.ANGLE_TQ_REDC_RATE_DOWN]))
+        apply_torque = compute_torque_reduction_gain(CS.out.steeringTorque, v_ego_raw, CC.latActive,
+                                                     self.apply_torque_last, rate_down)
+        apply_steer_req = CC.latActive and apply_torque != 0
+
+        # Failsafe if we detected we'd violate safety
+        if apply_angle is None:
+          apply_torque = 0
+          apply_angle = CS.out.steeringAngleDeg
+          apply_steer_req = False
 
       # After we've used the last angle wherever we needed it, we now update it.
       self.apply_angle_last = apply_angle
