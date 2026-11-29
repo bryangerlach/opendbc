@@ -44,7 +44,7 @@ def get_baseline_safety_cp():
   return CarInterface.get_non_essential_params(ANGLE_SAFETY_BASELINE_MODEL)
 
 
-def compute_torque_reduction_gain(steering_torque, v_ego, lat_active, last_gain, rate_down=0.014):
+def compute_torque_reduction_gain(steering_torque, v_ego, lat_active, last_gain, rate_down=0.014, rate_up=0.004):
   if lat_active:
     ceiling = np.interp(v_ego, [0.5, 1.5], [1.0, 0.85])
     shelf = np.interp(v_ego, [2, 11], [0.45, 0.6])
@@ -57,7 +57,7 @@ def compute_torque_reduction_gain(steering_torque, v_ego, lat_active, last_gain,
 
   else:
     target = 0.0
-  gain = rate_limit(target, last_gain, -rate_down, 0.004)
+  gain = rate_limit(target, last_gain, -rate_down, rate_up)
   return round(gain / 0.004) * 0.004
 
 
@@ -131,6 +131,7 @@ class CarController(CarControllerBase, CcncCarController, EsccCarController, Lea
 
     self.apply_angle_last = 0
     self.angle_override_latch = False
+    self.angle_anchor_active = False
 
   def update(self, CC, CC_SP, CS, now_nanos):
     EsccCarController.update(self, CS)
@@ -159,18 +160,22 @@ class CarController(CarControllerBase, CcncCarController, EsccCarController, Lea
       desired_angle = self.angle_filter.update(desired_angle)
 
       driver_torque = abs(CS.out.steeringTorque)
-      anchor = (CC.latActive and self.params.ANGLE_OVERRIDE_ANCHOR and CS.out.steeringPressed and
-                driver_torque >= self.params.ANGLE_OVERRIDE_ANCHOR_THRESHOLD)
-
-      # Hard yank: stop commanding an angle entirely and let the EPS go passive.  Trying
-      # to follow faster than the lateral jerk limit lets the EPS/ADAS ECU fault.
       if not CC.latActive or not CS.out.steeringPressed:
         self.angle_override_latch = False
-      elif self.params.ANGLE_OVERRIDE_LATCH and (
-          driver_torque >= self.params.ANGLE_OVERRIDE_LATCH_THRESHOLD or
-          (driver_torque >= self.params.ANGLE_OVERRIDE_ANCHOR_THRESHOLD and
-           abs(CS.out.steeringAngleDeg - self.apply_angle_last) >= self.params.ANGLE_OVERRIDE_LATCH_ANGLE)):
-        self.angle_override_latch = True
+        self.angle_anchor_active = False
+      elif self.params.ANGLE_OVERRIDE_ANCHOR:
+        # Hysteresis: engage on a real grip, but don't drop out and re-follow
+        # every time the torque wiggles around the threshold.
+        if driver_torque >= self.params.ANGLE_OVERRIDE_ANCHOR_THRESHOLD:
+          self.angle_anchor_active = True
+        elif driver_torque < self.params.ANGLE_OVERRIDE_ANCHOR_THRESHOLD * 0.5:
+          self.angle_anchor_active = False
+
+        # Hard yank: stop commanding an angle entirely and let the EPS go passive.
+        if self.params.ANGLE_OVERRIDE_LATCH and driver_torque >= self.params.ANGLE_OVERRIDE_LATCH_THRESHOLD:
+          self.angle_override_latch = True
+
+      anchor = CC.latActive and self.angle_anchor_active
 
       if self.angle_override_latch:
         apply_angle = float(np.clip(CS.out.steeringAngleDeg, -self.params.ANGLE_LIMITS.STEER_ANGLE_MAX,
@@ -198,7 +203,8 @@ class CarController(CarControllerBase, CcncCarController, EsccCarController, Lea
         # Keep the low-speed release soft; only schedule the fast release at speed.
         rate_down = float(np.interp(v_ego_raw, [5.0, 20.0], [0.014, self.params.ANGLE_TQ_REDC_RATE_DOWN]))
         apply_torque = compute_torque_reduction_gain(CS.out.steeringTorque, v_ego_raw, CC.latActive,
-                                                     self.apply_torque_last, rate_down)
+                                                     self.apply_torque_last, rate_down,
+                                                     self.params.ANGLE_TQ_REDC_RATE_UP)
         apply_steer_req = CC.latActive and apply_torque != 0
 
         # Failsafe if we detected we'd violate safety

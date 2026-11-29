@@ -43,11 +43,11 @@ class CarControllerParams:
     self.STEER_THRESHOLD = 150
     self.STEER_STEP = 1  # 100 Hz
     self.ANGLE_TQ_REDC_RATE_DOWN = 0.014  # per 100 Hz frame
+    self.ANGLE_TQ_REDC_RATE_UP = 0.004  # per 100 Hz frame
     self.ANGLE_OVERRIDE_ANCHOR = False
     self.ANGLE_OVERRIDE_ANCHOR_THRESHOLD = 0
     self.ANGLE_OVERRIDE_LATCH = False
     self.ANGLE_OVERRIDE_LATCH_THRESHOLD = 0
-    self.ANGLE_OVERRIDE_LATCH_ANGLE = 0.0
 
     if CP.flags & HyundaiFlags.CANFD:
       self.STEER_MAX = 270
@@ -88,11 +88,11 @@ class CarControllerParams:
       # faster at speed, follow the wheel on a real grip, and release angle
       # control entirely on a hard yank so the EPS/ADAS ECU cannot fault.
       self.ANGLE_TQ_REDC_RATE_DOWN = 0.04
+      self.ANGLE_TQ_REDC_RATE_UP = 0.04
       self.ANGLE_OVERRIDE_ANCHOR = True
       self.ANGLE_OVERRIDE_ANCHOR_THRESHOLD = 400
       self.ANGLE_OVERRIDE_LATCH = True
       self.ANGLE_OVERRIDE_LATCH_THRESHOLD = 800
-      self.ANGLE_OVERRIDE_LATCH_ANGLE = 12.0
 
 
 class HyundaiSafetyFlags(IntFlag):
