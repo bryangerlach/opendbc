@@ -44,7 +44,7 @@ def get_baseline_safety_cp():
   return CarInterface.get_non_essential_params(ANGLE_SAFETY_BASELINE_MODEL)
 
 
-def compute_torque_reduction_gain(steering_torque, v_ego, lat_active, last_gain, rate_down=0.014, rate_up=0.004):
+def compute_torque_reduction_gain(steering_torque, v_ego, lat_active, last_gain, rate_down=0.014, rate_up=0.004, gain_scale=1.0):
   if lat_active:
     ceiling = np.interp(v_ego, [0.5, 1.5], [1.0, 0.85])
     shelf = np.interp(v_ego, [2, 11], [0.45, 0.6])
@@ -53,7 +53,8 @@ def compute_torque_reduction_gain(steering_torque, v_ego, lat_active, last_gain,
     bp2 = np.interp(v_ego, [2, 11], [125, 150])
     bp3 = np.interp(v_ego, [2, 11], [175, 275])
     bp4 = np.interp(v_ego, [2, 22], [400, 700])
-    target = np.interp(abs(steering_torque), [bp1, bp2, bp3, bp4], [ceiling, shelf, shelf, floor])
+    target = np.interp(abs(steering_torque), [bp1, bp2, bp3, bp4], [ceiling, shelf, shelf, floor]) * gain_scale
+    target = min(1.0, target)
 
   else:
     target = 0.0
@@ -181,6 +182,9 @@ class CarController(CarControllerBase, CcncCarController, EsccCarController, Lea
       rate_down = float(np.interp(v_ego_raw, [5.0, 20.0], [0.014, self.params.ANGLE_TQ_REDC_RATE_DOWN]))
       rate_up = float(np.interp(v_ego_raw, [5.0, 20.0],
                                 [min(0.014, self.params.ANGLE_TQ_REDC_RATE_UP), self.params.ANGLE_TQ_REDC_RATE_UP]))
+      gain_scale = 1.0
+      if self.params.ANGLE_GAIN_SCALE_V:
+        gain_scale = float(np.interp(v_ego_raw, self.params.ANGLE_GAIN_SCALE_V, self.params.ANGLE_GAIN_SCALE))
 
       if self.angle_override_latch:
         # Soft passive: keep the angle interface active but ramp the torque-reduction
@@ -215,7 +219,7 @@ class CarController(CarControllerBase, CcncCarController, EsccCarController, Lea
         #                                             self.params, self.BASELINE_VM)
 
         apply_torque = compute_torque_reduction_gain(CS.out.steeringTorque, v_ego_raw, CC.latActive,
-                                                     self.apply_torque_last, rate_down, rate_up)
+                                                     self.apply_torque_last, rate_down, rate_up, gain_scale)
         apply_steer_req = CC.latActive and apply_torque != 0
 
         # Failsafe if we detected we'd violate safety
