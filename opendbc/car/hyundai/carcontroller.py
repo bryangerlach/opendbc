@@ -177,11 +177,25 @@ class CarController(CarControllerBase, CcncCarController, EsccCarController, Lea
 
       anchor = CC.latActive and self.angle_anchor_active
 
+      # Keep the low-speed release soft; only schedule the fast release/recovery at speed.
+      rate_down = float(np.interp(v_ego_raw, [5.0, 20.0], [0.014, self.params.ANGLE_TQ_REDC_RATE_DOWN]))
+      rate_up = float(np.interp(v_ego_raw, [5.0, 20.0],
+                                [min(0.014, self.params.ANGLE_TQ_REDC_RATE_UP), self.params.ANGLE_TQ_REDC_RATE_UP]))
+
       if self.angle_override_latch:
-        apply_angle = float(np.clip(CS.out.steeringAngleDeg, -self.params.ANGLE_LIMITS.STEER_ANGLE_MAX,
-                                    self.params.ANGLE_LIMITS.STEER_ANGLE_MAX))
-        apply_torque = 0
-        apply_steer_req = False
+        # Soft passive: keep the angle interface active but ramp the torque-reduction
+        # gain to zero while following the wheel.  Cutting steer_req in one frame is
+        # the mechanical "snap" on a hard takeover.
+        apply_angle = apply_steer_angle_limits_vm(CS.out.steeringAngleDeg, self.apply_angle_last, v_ego_raw,
+                                                  CS.out.steeringAngleDeg, CC.latActive, self.params, self.VM)
+        apply_torque = compute_torque_reduction_gain(CS.out.steeringTorque, v_ego_raw, False,
+                                                     self.apply_torque_last, rate_down, rate_up)
+        if apply_angle is None:
+          apply_angle = CS.out.steeringAngleDeg
+          apply_torque = 0
+          apply_steer_req = False
+        else:
+          apply_steer_req = CC.latActive
         self.angle_filter.x = apply_angle
       else:
         # Let the wheel go while the driver is actually steering: command the angle
@@ -200,11 +214,8 @@ class CarController(CarControllerBase, CcncCarController, EsccCarController, Lea
         #   apply_angle = apply_steer_angle_limits_vm(apply_angle or desired_angle, self.apply_angle_last, v_ego_raw, CS.out.steeringAngleDeg, CC.latActive,
         #                                             self.params, self.BASELINE_VM)
 
-        # Keep the low-speed release soft; only schedule the fast release at speed.
-        rate_down = float(np.interp(v_ego_raw, [5.0, 20.0], [0.014, self.params.ANGLE_TQ_REDC_RATE_DOWN]))
         apply_torque = compute_torque_reduction_gain(CS.out.steeringTorque, v_ego_raw, CC.latActive,
-                                                     self.apply_torque_last, rate_down,
-                                                     self.params.ANGLE_TQ_REDC_RATE_UP)
+                                                     self.apply_torque_last, rate_down, rate_up)
         apply_steer_req = CC.latActive and apply_torque != 0
 
         # Failsafe if we detected we'd violate safety

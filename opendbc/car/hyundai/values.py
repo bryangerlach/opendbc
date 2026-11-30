@@ -92,7 +92,7 @@ class CarControllerParams:
       self.ANGLE_OVERRIDE_ANCHOR = True
       self.ANGLE_OVERRIDE_ANCHOR_THRESHOLD = 400
       self.ANGLE_OVERRIDE_LATCH = True
-      self.ANGLE_OVERRIDE_LATCH_THRESHOLD = 800
+      self.ANGLE_OVERRIDE_LATCH_THRESHOLD = 1000
 
 
 class HyundaiSafetyFlags(IntFlag):
