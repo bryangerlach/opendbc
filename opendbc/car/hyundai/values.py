@@ -97,9 +97,9 @@ class CarControllerParams:
       self.ANGLE_OVERRIDE_LATCH_THRESHOLD = 1000
       # The EV9 is heavy and its MDPS produces 30-50 Nm at low speed with the
       # shared gain curve, which shows up as low-speed jitter.  Lower the angle
-      # authority at neighborhood speeds; keep highway authority unchanged.
+      # authority slightly at neighborhood speeds; keep highway authority unchanged.
       self.ANGLE_GAIN_SCALE_V = [0.0, 10.0, 20.0, 30.0]
-      self.ANGLE_GAIN_SCALE = [0.55, 0.65, 0.80, 1.0]
+      self.ANGLE_GAIN_SCALE = [0.80, 0.85, 0.90, 1.0]  # was [0.55, 0.65, 0.80, 1.0]
 
 
 class HyundaiSafetyFlags(IntFlag):
