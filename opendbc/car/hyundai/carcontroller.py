@@ -165,11 +165,14 @@ class CarController(CarControllerBase, CcncCarController, EsccCarController, Lea
         self.angle_override_latch = False
         self.angle_anchor_active = False
       elif self.params.ANGLE_OVERRIDE_ANCHOR:
+        # Speed-dependent anchor threshold: yield sooner at low speeds on unmarked roads,
+        # keep higher threshold at highway speeds to avoid false anchors during normal driving.
+        anchor_threshold = float(np.interp(v_ego_raw, [0.0, 15.0, 25.0], [150.0, 250.0, 400.0]))
         # Hysteresis: engage on a real grip, but don't drop out and re-follow
         # every time the torque wiggles around the threshold.
-        if driver_torque >= self.params.ANGLE_OVERRIDE_ANCHOR_THRESHOLD:
+        if driver_torque >= anchor_threshold:
           self.angle_anchor_active = True
-        elif driver_torque < self.params.ANGLE_OVERRIDE_ANCHOR_THRESHOLD * 0.5:
+        elif driver_torque < anchor_threshold * 0.5:
           self.angle_anchor_active = False
 
         # Hard yank: stop commanding an angle entirely and let the EPS go passive.
